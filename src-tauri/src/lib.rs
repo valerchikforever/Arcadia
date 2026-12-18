@@ -17,6 +17,9 @@ pub mod sensors;
 pub mod store;
 pub mod tracker;
 pub mod util;
+mod updates;
+mod updater;
+mod clients;
 
 use tauri::Manager;
 
@@ -36,6 +39,7 @@ pub fn run() {
     let hidden = std::env::args().any(|a| a == "--hidden");
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| app::show_window()))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
@@ -65,6 +69,10 @@ pub fn run() {
                 let st = app::app().store.lock().unwrap();
                 (st.settings["scanOnStart"] != false || st.games.is_empty(), st.settings["syncAccountsOnStart"] != false)
             };
+            updater::start();
+            if !scan {
+                tauri::async_runtime::spawn_blocking(clients::refresh);
+            }
             if scan {
                 tauri::async_runtime::spawn(async {
                     tokio::time::sleep(std::time::Duration::from_millis(600)).await;

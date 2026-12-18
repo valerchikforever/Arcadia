@@ -177,7 +177,7 @@ fn basic_cpu_ram(cpu: &mut Hw, out_ram: &mut Hw) {
         c.load = c.sys.global_cpu_usage() as f64;
         c.at = Instant::now();
     }
-    c.sys.refresh_memory();
+    physical_ram(&mut c.sys, out_ram);
     let load = c.load;
     let s = &c.sys;
     cpu.add("Load", "CPU Total", load, "%");
@@ -185,9 +185,14 @@ fn basic_cpu_ram(cpu: &mut Hw, out_ram: &mut Hw) {
     if !fr.is_empty() {
         cpu.add("Clocks", "Cores (Average)", fr.iter().sum::<f64>() / fr.len() as f64, "MHz");
     }
+}
+
+fn physical_ram(s: &mut sysinfo::System, out_ram: &mut Hw) {
+    s.refresh_memory();
     let gb = |b: u64| b as f64 / 1073741824.0;
     let (total, avail) = (s.total_memory(), s.available_memory());
     if total > 0 {
+        out_ram.add("Data", "Memory Total", gb(total), "GB");
         out_ram.add("Load", "Memory", (total - avail) as f64 / total as f64 * 100.0, "%");
         out_ram.add("Data", "Memory Used", gb(total - avail), "GB");
         out_ram.add("Data", "Memory Available", gb(avail), "GB");
@@ -374,7 +379,7 @@ fn linux_extra(cpu: &mut Hw, out: &mut Vec<Value>) {
 pub fn native() -> Vec<Value> {
     let mut out = vec![];
     let mut cpu = Hw::new(&cpu_name(), "cpu");
-    let mut ram = Hw::new("Память", "ram");
+    let mut ram = Hw::new("Оперативная память", "ram");
     basic_cpu_ram(&mut cpu, &mut ram);
     let mut rest = vec![];
     if !cfg!(windows) {
@@ -411,7 +416,13 @@ async fn read_now() -> Value {
     if cfg!(windows) {
         if let Ok(r) = LOCAL.get(format!("http://127.0.0.1:{}/data.json", LHM_PORT)).send().await {
             if let Ok(t) = r.json::<Value>().await {
-                let hw = crate::extras::parse_lhm(&t);
+                let mut hw = crate::extras::parse_lhm(&t);
+                // LHM can put Virtual Memory before Total Memory, with identical sensor names.
+                // Use the OS physical counters regardless of LHM language or ordering.
+                hw.retain(|h| h["kind"] != "ram");
+                let mut ram = Hw::new("Оперативная память", "ram");
+                physical_ram(&mut SYS.lock().unwrap().sys, &mut ram);
+                ram.done(&mut hw);
                 if !hw.is_empty() {
                     return json!({ "ok": true, "hardware": hw, "source": "lhm" });
                 }
@@ -452,18 +463,33 @@ pub fn summary(hw: &[Value]) -> Value {
         o["gpuhot"] = json!(pick(g, "Temperatures", r"(?i)hot ?spot|junction"));
         o["gpuclk"] = json!(pick(g, "Clocks", r"(?i)gpu core|^core"));
         o["gpupower"] = json!(pick(g, "Powers", r"(?i)package|board|gpu|total"));
-        let used = pick(g, "SmallData", r"(?i)memory used|dedicated memory used").or_else(|| pick(g, "Data", r"(?i)memory used").map(|x| x * 1024.0));
-        let total = pick(g, "SmallData", r"(?i)memory total|dedicated memory total").or_else(|| pick(g, "Data", r"(?i)memory total").map(|x| x * 1024.0));
+        // LibreHardwareMonitor also reports MB in the Data group.
+        let memory_mb = |metric: &str| {
+            for group in ["SmallData", "Data"] {
+                for sensor in g["groups"][group].as_array().into_iter().flatten() {
+                    let name = sensor["name"].as_str().unwrap_or("").to_lowercase();
+                    if name != format!("gpu memory {metric}") && name != format!("memory {metric}")
+                        && name != format!("d3d dedicated memory {metric}") { continue; }
+                    let value = &sensor["value"];
+                    let unit = value.as_str()?.to_lowercase();
+                    let factor = if unit.ends_with("gb") || unit.ends_with("gib") { 1024.0 } else { 1.0 };
+                    return num(value).map(|n| n * factor);
+                }
+            }
+            None
+        };
+        let used = memory_mb("used");
+        let total = memory_mb("total");
         o["vram"] = json!(used);
         o["vramTotal"] = json!(total);
         o["gpufan"] = json!(pick(g, "Fans", r"."));
     }
-    if let Some(r) = find("ram").first() {
-        o["ram"] = json!(pick(r, "Load", r"(?i)memory"));
-        let used = pick(r, "Data", r"(?i)memory used|used memory");
-        let avail = pick(r, "Data", r"(?i)memory available|available memory");
+    if let Some(r) = find("ram").into_iter().find(|h| !h["name"].as_str().unwrap_or("").to_lowercase().contains("virtual")) {
+        o["ram"] = json!(pick(r, "Load", r"(?i)^memory$"));
+        let used = pick(r, "Data", r"(?i)^(memory used|used memory)$");
+        let avail = pick(r, "Data", r"(?i)^(memory available|available memory)$");
         o["ramUsed"] = json!(used);
-        o["ramTotal"] = json!(used.zip(avail).map(|(a, b)| a + b));
+        o["ramTotal"] = json!(pick(r, "Data", r"(?i)^memory total$").or_else(|| used.zip(avail).map(|(a, b)| a + b)));
     }
     o
 }
@@ -485,6 +511,20 @@ mod tests {
         assert_eq!(s["gpu"], 97.0);
         assert_eq!(s["vram"], 6120.0);
         assert_eq!(s["ramTotal"], 32.0);
+    }
+    #[test]
+    fn physical_not_virtual_and_vram_units() {
+        let hw = vec![
+            json!({"kind":"ram","name":"Virtual Memory","groups":{"Data":[{"name":"Memory Used","value":"17,7 GB"},{"name":"Memory Available","value":"28,9 GB"}]}}),
+            json!({"kind":"ram","name":"Total Memory","groups":{"Data":[{"name":"Memory Used","value":"9,1 GB"},{"name":"Memory Available","value":"6,5 GB"}]}}),
+            json!({"kind":"gpu","groups":{"Data":[{"name":"GPU Memory Used","value":"1587,0 MB"},{"name":"GPU Memory Total","value":"8192,0 MB"}]}}),
+        ];
+        let val = summary(&hw);
+        assert_eq!(val["ramUsed"], 9.1);
+        assert_eq!(val["ramTotal"], 15.6);
+        assert_eq!(val["vram"], 1587.0);
+        assert_eq!(val["vramTotal"], 8192.0);
+        assert!(summary(&hw[..1])["ramUsed"].is_null());
     }
     #[test]
     fn native_runs() {

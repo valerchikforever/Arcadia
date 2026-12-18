@@ -689,6 +689,7 @@ function editModal(id, tab = 'main') {
   setMode(mode);
   $('#eMode', el).onclick = (e) => { const b = e.target.closest('button'); if (b) setMode(b.dataset.m); };
   const showTab = (t) => {
+    $('.body', el).scrollTop = 0;
     $$('.tabs button', el).forEach((x) => x.classList.toggle('on', x.dataset.tab === t));
     $$('[data-pane]', el).forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== t));
   };
@@ -835,10 +836,13 @@ function settingsModal(tab = 'library') {
       <div data-pane="about" class="hidden">
         <div class="toggle-row"><div><div class="t">Папка с данными</div><div class="d">Библиотека, обложки и журнал работы</div></div><button class="btn" id="openData">${I.folder}Открыть</button></div>
         <div class="toggle-row"><div><div class="t">Вернуть удалённые игры</div><div class="d">Удалённых из библиотеки: ${(st.ignoredIds || []).length}. Они снова появятся после сканирования.</div></div><button class="btn" id="unignore" ${(st.ignoredIds || []).length ? '' : 'disabled'}>Вернуть</button></div>
+        <div class="toggle-row"><div><div class="t">Автоматические обновления</div><div class="d">Проверять GitHub при запуске и каждые 6 часов. Устанавливать подписанный пакет при полном выходе из Arcadia. Для переносных сборок — уведомлять о релизах.</div></div>${switchHtml('autoUpdate', st.autoUpdate !== false)}</div>
+        <div class="toggle-row"><div><div class="t">Обновления Arcadia</div><div class="d" role="status" id="updateStatus">Последний стабильный выпуск на GitHub</div></div>
+          <button class="btn" id="checkUpdate">Проверить обновления</button></div>
         <div class="toggle-row"><div><div class="t">Arcadia ${esc(S.version || '')}</div><div class="d">Steam · Epic Games · GOG · EA app · Ubisoft Connect · Battle.net · BattleState · папки</div></div><button class="btn ghost danger" id="quit">Выйти из Arcadia</button></div>
       </div>
     </div>`;
-  const { el } = openModal({ title: 'Настройки', body });
+  const { el } = openModal({ title: 'Настройки', body, cls: 'settings-modal' });
   const showTab = (t) => {
     $$('.tabs button', el).forEach((x) => x.classList.toggle('on', x.dataset.tab === t));
     $$('[data-pane]', el).forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== t));
@@ -880,6 +884,31 @@ function settingsModal(tab = 'library') {
   $('#refetchAll', el).onclick = () => { api.refetchAll(); toast('Обновляем обложки для всей библиотеки…', 'ok'); };
   $('#openData', el).onclick = () => api.openData();
   $('#unignore', el).onclick = () => { api.unignore(); toast('Удалённые игры вернутся после сканирования', 'ok'); };
+  const check = $('#checkUpdate', el), status = $('#updateStatus', el);
+  function showReady(version) {
+    status.textContent = 'Версия ' + version + ' загружена. Подпись проверена.';
+    check.textContent = 'Выйти и установить';
+    check.onclick = async () => {
+      const result = await api.installUpdate();
+      if (!result.ok) status.textContent = result.error;
+    };
+  }
+  if (S.pendingUpdate) showReady(S.pendingUpdate);
+  else check.onclick = async () => {
+    check.disabled = true;
+    status.textContent = 'Проверяем GitHub и загружаем доступное обновление…';
+    try {
+      const r = await api.updates();
+      if (!r.ok) status.textContent = r.error;
+      else if (r.ready) showReady(r.version);
+      else if (r.available) {
+        status.textContent = 'Доступна версия ' + r.version;
+        check.textContent = 'Открыть релиз';
+        check.onclick = () => api.openUrl(r.url);
+      } else status.textContent = 'Обновлений нет. Последняя версия на GitHub — ' + r.version;
+    } catch { status.textContent = 'Не удалось проверить обновления'; }
+    finally { check.disabled = false; }
+  };
   $('#quit', el).onclick = () => api.quit();
   bindSettingsExtras(el);
   // Linux tab
@@ -987,10 +1016,10 @@ function bind() {
       if (a === 'edit-tags') return editModal(id, 'tags');
       if (a === 'settings-integrations') return settingsModal('integrations');
       if (a === 'mon-install') { api.x('monitor-install'); return; }
-      if (a === 'mon-start') { const r = await api.x('monitor-start'); if (r && r.ok === false) toast(r.error, 'err'); else monPoll(true); return; }
-      if (a === 'mon-stop') { await api.x('monitor-stop'); ui.mon.data = null; return; }
+      if (a === 'mon-start') { const r = await api.x('monitor-start'); if (r && r.ok === false) toast(r.error, 'err'); else monPoll(ui.view === 'monitor'); return; }
+      if (a === 'mon-stop') { await api.x('monitor-stop'); monPoll(ui.view === 'monitor'); render(); return; }
       if (a === 'mon-folder') return api.x('monitor-folder');
-      if (a === 'osd-toggle') { const r = await api.x('osd-toggle'); if (r && S.extras) { S.extras.osd = { ...(S.extras.osd || {}), visible: r.visible }; ui.lastHtml = ''; render(); } return; }
+      if (a === 'osd-toggle') { const r = await api.x('osd-toggle', actEl.dataset.visible === 'true'); if (r && S.extras) { S.extras.osd = { ...(S.extras.osd || {}), visible: r.visible }; ui.lastHtml = ''; render(); } return; }
       if (a === 'osd-set') return setOsd({ [actEl.dataset.k]: actEl.dataset.v });
       if (a === 'osd-set-num') return setOsd({ [actEl.dataset.k]: Number(actEl.dataset.v) });
       if (a === 'mon-kind') { const k = actEl.dataset.v, h = monCfg().hiddenKinds; return setMon({ hiddenKinds: h.includes(k) ? h.filter((x) => x !== k) : [...h, k] }); }
@@ -1132,7 +1161,7 @@ function bind() {
 }
 
 // ---------------- boot ----------------
-(async function boot() {
+document.addEventListener('DOMContentLoaded', async function boot() {
   bind();
   // broken image files: drop the <img> so the generated fallback shows instead
   document.addEventListener('error', (e) => { if (e.target && e.target.tagName === 'IMG') e.target.style.visibility = 'hidden'; }, true);
@@ -1141,4 +1170,4 @@ function bind() {
   api.onOpenNet(() => netModal());
   S = await api.getState();
   render();
-})();
+});

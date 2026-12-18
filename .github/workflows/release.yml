@@ -14,7 +14,7 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
@@ -40,6 +40,8 @@ jobs:
       - name: Tests
         working-directory: src-tauri
         run: cargo test --lib
+      - name: UI regression tests
+        run: npm run test:ui
       - name: Build installer
         run: npx tauri build --bundles nsis
       - name: Collect files
@@ -155,6 +157,8 @@ jobs:
             *.log
 
   publish:
+    permissions:
+      contents: write
     needs: [windows, linux, distro-test]
     runs-on: ubuntu-latest
     steps:
@@ -166,6 +170,23 @@ jobs:
           pattern: '{windows,linux}'
           path: out
           merge-multiple: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - name: Sign versioned artifacts
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.ARCADIA_UPDATER_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        run: |
+          set -eu
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          test "$TAG" = "v$(node -p "require('./package.json').version")"
+          for file in out/*.exe out/*.zip out/*.deb out/*.rpm out/*.AppImage; do
+            node_modules/.bin/tauri signer sign --app-version "${TAG#v}" "$file"
+          done
+      - name: Verify signatures and create latest.json
+        run: node .github/manifest.cjs out
       - name: Release notes
         run: |
           f=".github/release-notes/$TAG.md"
@@ -178,4 +199,5 @@ jobs:
           name: Arcadia ${{ env.TAG }}
           body_path: ${{ env.NOTES }}
           target_commitish: ${{ github.sha }}
+          fail_on_unmatched_files: true
           files: out/*

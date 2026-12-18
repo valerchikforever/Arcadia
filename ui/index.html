@@ -23,23 +23,23 @@
       <header class="topbar drag">
         <div class="search nodrag">
           <span class="search-ico"></span>
-          <input id="search" placeholder="Поиск по библиотеке" autocomplete="off" spellcheck="false">
+          <input id="search" placeholder="Поиск" autocomplete="off" spellcheck="false">
           <kbd>Ctrl F</kbd>
         </div>
         <div class="top-actions nodrag">
           <select id="sort" title="Сортировка">
-            <option value="name">По названию</option>
-            <option value="recent">Недавно запущенные</option>
-            <option value="playtime">По времени в игре</option>
-            <option value="added">Недавно добавленные</option>
+            <option value="name">Название</option>
+            <option value="recent">Запуск</option>
+            <option value="playtime">Время игры</option>
+            <option value="added">Добавление</option>
           </select>
           <input type="range" id="size" min="140" max="280" step="10" title="Размер обложек">
           <span id="metaStatus" class="pill muted hidden"></span>
           <button class="icon-btn sm" id="btnRandom" title="Во что поиграть?"></button>
           <button class="icon-btn sm" id="btnTv" title="Режим для геймпада и ТВ (F10, Start на геймпаде)"></button>
           <button class="net-pill" id="pillNet" title="Обход блокировок: zapret и VPN"></button>
-          <button class="btn ghost" id="btnScan"></button>
-          <button class="btn primary" id="btnAdd"></button>
+          <button class="btn ghost" id="btnScan" title="Обновить библиотеку"></button>
+          <button class="btn primary" id="btnAdd" title="Добавить игру"></button>
         </div>
         <div class="winctl nodrag">
           <button id="wMin" title="Свернуть"><svg viewBox="0 0 10 10"><path d="M1 5h8" stroke="currentColor" stroke-width="1.1"/></svg></button>

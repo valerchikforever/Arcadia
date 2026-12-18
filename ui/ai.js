@@ -34,9 +34,9 @@ const AI_CATALOG = [
   { id: 'udio', name: 'Udio', by: 'Udio', url: 'https://www.udio.com', cat: 'audio', vpn: true, desc: 'Музыка по описанию.' },
   { id: 'elevenlabs', name: 'ElevenLabs', by: 'ElevenLabs', url: 'https://elevenlabs.io', cat: 'audio', vpn: true, desc: 'Озвучка, клонирование голоса, перевод речи.' },
 ];
-const AI_CATS = [['', 'Все'], ['chat', 'Чат-боты'], ['work', 'Для работы'], ['image', 'Картинки и видео'], ['audio', 'Музыка и голос'], ['ru', 'Российские']];
+const AI_CATS = [['', 'Все'], ['client', 'Клиенты'], ['chat', 'Чат-боты'], ['work', 'Для работы'], ['image', 'Картинки и видео'], ['audio', 'Музыка и голос'], ['ru', 'Российские']];
 
-const aiCfg = () => ({ mode: 'window', custom: [], vpn: {}, hidden: [], ...(S.settings.ai || {}) });
+const aiCfg = () => ({ mode: 'window', clients: [], custom: [], vpn: {}, hidden: [], ...(S.settings.ai || {}) });
 function setAi(patch) {
   S.settings.ai = { ...aiCfg(), ...patch };
   ui.lastHtml = '';
@@ -44,10 +44,31 @@ function setAi(patch) {
   api.setSettings({ ai: patch });
 }
 const aiNeedsVpn = (a, c = aiCfg()) => (a.id in c.vpn ? !!c.vpn[a.id] : !!a.vpn);
-const aiAll = () => [...AI_CATALOG, ...aiCfg().custom.map((x) => ({ ...x, cat: 'custom', custom: true }))];
+const aiClients = () => [
+  ...(S.detectedClients || []).filter(d => !d.path || !aiCfg().clients.some(c =>
+    isLinux() ? c.path === d.path : c.path.toLowerCase() === d.path.toLowerCase())),
+  ...aiCfg().clients,
+].map(a => ({ ...a, cat: 'client' }));
+async function addClient() {
+  const path = await api.ai.pick();
+  if (!path) return;
+  const clients = aiCfg().clients;
+  if (clients.some(a => a.path === path)) return toast('Клиент уже добавлен');
+  const name = path.split(/[\\/]/).pop().replace(/\.(exe|lnk|appimage)$/i, '');
+  ui.aiCat = 'client';
+  ui.search = $('#search').value = '';
+  setAi({ clients: [...clients, { id: 'local-' + Date.now(), name, path }] });
+}
+const aiAll = () => [...aiClients(), ...AI_CATALOG, ...aiCfg().custom.map((x) => ({ ...x, cat: 'custom', custom: true }))];
 const aiDomain = (u) => { try { return new URL(u).hostname; } catch { return ''; } };
 
 function aiCardHtml(a, c) {
+  if (a.cat === 'client') return `<div class="ai-card" data-ai="${esc(a.id)}">
+    <div class="ai-top"><div class="ai-logo" style="--h:${hue(a.name)}">${I.bot}</div>
+    <div class="ai-t"><div class="ai-name">${esc(a.name)}</div><div class="ai-by">${a.detected ? 'Найден при сканировании' : 'Добавлен вручную'}</div></div></div>
+    <div class="ai-desc">${esc(a.path || 'Установлен через Microsoft Store')}</div>
+    <div class="ai-bottom">${!a.detected ? '<button class="link-btn" data-aia="remove-client">Убрать из списка</button>' : '<span></span>'}
+    <button class="btn sm primary" data-aia="open">Запустить</button></div></div>`;
   const need = aiNeedsVpn(a, c);
   const open = (S.aiOpen || []).includes(a.id);
   const blocked = need && !(S.net && S.net.vpn && S.net.vpn.running);
@@ -71,18 +92,23 @@ function renderAi() {
   const vpn = S.net && S.net.vpn;
   const hiddenN = c.hidden.length;
   return `<div class="view-head"><h1>ИИ</h1><span class="sub">${aiAll().length} сервисов</span><span class="grow"></span>
-      <div class="seg mini-seg" title="Где открывать"><button data-aia="mode" data-v="window" class="${c.mode !== 'browser' ? 'on' : ''}">В окне Arcadia</button><button data-aia="mode" data-v="browser" class="${c.mode === 'browser' ? 'on' : ''}">В браузере</button></div>
-      <button class="btn" data-aia="add">${I.plus}Добавить свой</button></div>
-    <div class="ai-vpnbar ${vpn && vpn.running ? 'on' : ''}">${I.shield}<span>${vpn && vpn.running ? 'VPN включён — открываются все сервисы' : 'VPN выключен — сервисы с пометкой «Нужен VPN» не откроются, пока вы его не включите'}</span><span class="grow"></span>
+      <div class="seg mini-seg${cat === 'client' ? ' hidden' : ''}" title="Где открывать сайты"><button data-aia="mode" data-v="window" class="${c.mode !== 'browser' ? 'on' : ''}">В окне Arcadia</button><button data-aia="mode" data-v="browser" class="${c.mode === 'browser' ? 'on' : ''}">В браузере</button></div>
+      <button class="btn" data-aia="add">${I.plus}Добавить сайт</button></div>
+    <div class="ai-vpnbar ${cat === 'client' ? 'hidden' : ''} ${vpn && vpn.running ? 'on' : ''}">${I.shield}<span>${vpn && vpn.running ? 'VPN включён — открываются все сервисы' : 'VPN выключен — сервисы с пометкой «Нужен VPN» не откроются, пока вы его не включите'}</span><span class="grow"></span>
       <button class="btn sm${vpn && vpn.running ? ' ghost' : ' primary'}" data-aia="vpn">${vpn && vpn.running ? 'Настройки VPN' : 'Включить VPN'}</button></div>
-    <div class="ai-cats chips">${AI_CATS.map(([k, l]) => `<button class="chip${cat === k ? ' on' : ''}" data-aia="cat" data-v="${k}">${l}</button>`).join('')}
+    <div class="ai-cats chips">${cat === 'client' ? `<button class="btn sm" data-aia="scan" ${S.scanning ? 'disabled' : ''}>${I.refresh}${S.scanning ? 'Поиск…' : 'Найти клиенты'}</button>` : ''}<button class="btn sm" data-aia="pick">${I.plus}Добавить клиент</button>${AI_CATS.map(([k, l]) => `<button class="chip${cat === k ? ' on' : ''}" data-aia="cat" data-v="${k}">${l}</button>`).join('')}
       ${hiddenN ? `<span class="grow"></span><button class="link-btn" data-aia="unhide">вернуть скрытые (${hiddenN})</button>` : ''}</div>
     ${list.length ? `<div class="ai-grid">${list.map((a) => aiCardHtml(a, c)).join('')}</div>` : '<div class="empty small"><p>Ничего не найдено</p></div>'}
-    <p class="hint" style="padding:0 30px 30px">Окна ИИ используют общий профиль: войдите один раз через Google или Microsoft — и вход сохранится во всех сервисах. Пометку «Нужен VPN» можно поменять в меню карточки (⋯), если сервис у вас работает иначе.</p>`;
+    <p class="hint${cat === 'client' ? ' hidden' : ''}" style="padding:0 30px 30px">Окна ИИ используют общий профиль: войдите один раз через Google или Microsoft — и вход сохранится во всех сервисах. Пометку «Нужен VPN» можно поменять в меню карточки (⋯), если сервис у вас работает иначе.</p>`;
 }
 
 async function aiOpen(a) {
   const c = aiCfg();
+  if (a.cat === 'client') {
+    const r = await api.ai.client(a.id);
+    if (!r.ok) toast(r.error, 'err');
+    return;
+  }
   const req = { id: a.id, name: a.name, url: a.url, vpn: aiNeedsVpn(a, c), mode: c.mode };
   const r = await api.ai.open(req);
   if (r && r.ok) return;
@@ -175,6 +201,9 @@ document.addEventListener('click', (e) => {
   const act = b.dataset.aia;
   const card = b.closest('[data-ai]');
   const a = card && aiAll().find((x) => x.id === card.dataset.ai);
+  if (act === 'scan') return api.scan();
+  if (act === 'pick') return addClient();
+  if (act === 'remove-client' && a) return setAi({ clients: aiCfg().clients.filter(x => x.id !== a.id) });
   if (act === 'open' && a) return aiOpen(a);
   if (act === 'menu' && a) { e.stopPropagation(); const r = b.getBoundingClientRect(); return aiMenu(a, r.left - 160, r.bottom + 4); }
   if (act === 'cat') { ui.aiCat = b.dataset.v; ui.lastHtml = ''; return render(); }

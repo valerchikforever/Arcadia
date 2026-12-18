@@ -707,7 +707,12 @@ pub async fn dispatch(ch: &str, a: &[Value]) -> Value {
             let r = tauri::async_runtime::spawn_blocking(move || monitor_task(on)).await.unwrap_or(Err("ошибка".into()));
             res(r)
         }
-        "osd-toggle" => { crate::osd::toggle(); json!({ "ok": true, "visible": crate::osd::visible() }) }
+        "osd-toggle" => {
+            match arg(0).as_bool() {
+                Some(true) => crate::osd::show(),
+                Some(false) => crate::osd::hide(),
+                None => crate::osd::toggle(),
+            } json!({ "ok": true, "visible": crate::osd::visible() }) }
         "osd-refresh" => { crate::osd::refresh(); crate::osd::register_hotkey_again(); json!({ "ok": true }) }
         "mangohud-config" => json!({ "ok": true, "config": crate::osd::mangohud_config(&crate::osd::settings()), "installed": crate::osd::mangohud_path().is_some() }),
         "monitor-folder" => { let _ = crate::util::winsys::open(&monitor_dir().to_string_lossy()); json!({ "ok": true }) }

@@ -246,20 +246,31 @@ ui.mon = ui.mon || { data: null, hist: {}, timer: null, err: '' };
 function monPoll(on) {
   clearInterval(ui.mon.timer);
   ui.mon.timer = null;
+  const generation = ui.mon.generation = (ui.mon.generation || 0) + 1;
+  Object.assign(ui.mon, { data: null, fps: null, err: '', hist: {} });
   if (!on) return;
   const tick = async () => {
     if (ui.view !== 'monitor' || ui.detail || document.hidden) return;
-    const r = await api.x('monitor-data');
-    if (r && r.ok) {
+    if (ui.mon.busy) return;
+    ui.mon.busy = true;
+    let r;
+    try { r = await api.x('monitor-data'); }
+    catch { r = null; }
+    finally { ui.mon.busy = false; }
+    if (generation !== ui.mon.generation || ui.view !== 'monitor') return;
+    if (r && r.ok && Array.isArray(r.hardware) && r.hardware.length) {
       ui.mon.data = r.hardware;
       ui.mon.fps = r.fps || null;
       ui.mon.err = r.note || '';
       for (const hw of r.hardware) for (const [grp, list] of Object.entries(hw.groups)) for (const s of list) {
         const k = `${hw.name}|${grp}|${s.name}`;
         const v = parseFloat(String(s.value).replace(',', '.'));
-        if (!isNaN(v)) { const h = (ui.mon.hist[k] = ui.mon.hist[k] || []); h.push(v); if (h.length > 90) h.shift(); }
+        if (Number.isFinite(v)) { const h = (ui.mon.hist[k] = ui.mon.hist[k] || []); h.push(v); if (h.length > 90) h.shift(); }
       }
-    } else { ui.mon.err = (r && r.error) || ''; }
+    } else {
+      ui.mon.data = ui.mon.fps = null;
+      ui.mon.err = (r && r.error) || 'Датчики недоступны';
+    }
     ui.lastHtml = '';
     render();
   };
@@ -267,15 +278,15 @@ function monPoll(on) {
   ui.mon.timer = setInterval(tick, 1000);
 }
 function spark(arr, color) {
-  if (!arr || arr.length < 2) return '';
+  if (!arr || arr.length < 2) return '<div class="spark"></div>';
   const max = Math.max(...arr, 1), min = Math.min(...arr, 0);
   const pts = arr.map((v, i) => `${(i / (arr.length - 1)) * 100},${28 - ((v - min) / (max - min || 1)) * 26}`).join(' ');
   return `<svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
 }
 const MON_PICK = {
   cpu: [['Temperatures', /package|tctl|tdie|core \(|cpu/i, 'Температура'], ['Load', /total/i, 'Загрузка'], ['Clocks', /core #1|cores? \(average\)|core/i, 'Частота'], ['Powers', /package|cpu/i, 'Мощность']],
-  gpu: [['Temperatures', /core|gpu/i, 'Температура'], ['Temperatures', /hot ?spot/i, 'Hotspot'], ['Load', /core|gpu/i, 'Загрузка'], ['Clocks', /core/i, 'Частота ядра'], ['Clocks', /memory/i, 'Частота памяти'], ['Data', /memory used|d3d dedicated memory used/i, 'Видеопамять'], ['SmallData', /memory used|d3d dedicated memory used/i, 'Видеопамять'], ['Powers', /package|board|gpu/i, 'Мощность'], ['Fans', /./, 'Вентилятор']],
-  ram: [['Load', /memory/i, 'Загрузка'], ['Data', /memory used|used memory/i, 'Занято'], ['Data', /memory available|available memory/i, 'Свободно']],
+  gpu: [['Temperatures', /^(gpu )?(core|gpu|edge)$/i, 'Температура'], ['Temperatures', /hot ?spot/i, 'Hotspot'], ['Load', /^(gpu |d3d )?(core|gpu|3d)$/i, 'Загрузка'], ['Clocks', /core/i, 'Частота ядра'], ['Clocks', /memory/i, 'Частота памяти'], ['Data', /memory used|d3d dedicated memory used/i, 'Видеопамять'], ['SmallData', /memory used|d3d dedicated memory used/i, 'Видеопамять'], ['Powers', /package|board|gpu/i, 'Мощность'], ['Fans', /./, 'Вентилятор']],
+  ram: [['Load', /^memory$/i, 'Загрузка'], ['Data', /^(memory used|used memory)$/i, 'Занято'], ['Data', /^(memory available|available memory)$/i, 'Свободно'], ['Data', /^memory total$/i, 'Всего ОЗУ']],
   disk: [['Temperatures', /./, 'Температура'], ['Load', /used space/i, 'Занято места'], ['Throughput', /read/i, 'Чтение'], ['Throughput', /write/i, 'Запись']],
 };
 const MON_LABEL = { cpu: 'Процессор', gpu: 'Видеокарта', ram: 'Память', dimm: 'Модуль памяти', disk: 'Диск', board: 'Материнская плата', net: 'Сеть', other: 'Устройство' };
@@ -345,7 +356,7 @@ function osdPanelHtml() {
     ${lin ? `
       <div class="toggle-row"><div><div class="t">MangoHud в играх, запущенных через Arcadia</div><div class="d">${mh ? 'MangoHud установлен' : 'Не найден — установите пакет <code>mangohud</code> (apt, dnf, pacman или Flatpak)'}. Для игр Steam добавьте в «Свойства → Параметры запуска»: <code>mangohud %command%</code>; в Heroic и Lutris — переключатель MangoHud в настройках игры.</div></div>${switchHtml('osd.mangohud', !!o.mangohud)}</div>
       <div class="toggle-row"><div><div class="t">Окно-оверлей Arcadia</div><div class="d">Для игр в окне (X11). Поверх полноэкранных игр Linux его не пускает — там работает MangoHud</div></div>${switchHtml('osd.linuxWindow', !!o.linuxWindow)}</div>` : ''}
-    <div class="row" style="margin-top:12px">${!lin || o.linuxWindow ? `<button class="btn ${vis ? '' : 'primary'}" data-act="osd-toggle">${vis ? I.x + 'Скрыть оверлей' : I.tv + 'Показать сейчас'}</button>` : ''}
+    <div class="row" style="margin-top:12px">${!lin || o.linuxWindow ? `<button class="btn ${vis ? '' : 'primary'}" data-act="osd-toggle" data-visible="${!vis}">${vis ? I.x + 'Скрыть оверлей' : I.tv + 'Показать сейчас'}</button>` : ''}
       ${lin ? `<button class="btn ghost" data-act="mangohud-copy">${I.list}Скопировать настройки MangoHud</button>` : ''}</div>` : ''}
   </div>`;
 }
@@ -355,7 +366,8 @@ function renderMonitor() {
   const lin = isLinux();
   const head = `<div class="view-head"><h1>Мониторинг</h1><span class="sub">${lin ? 'датчики системы' : 'модуль на основе LibreHardwareMonitor и PresentMon'}</span><span class="grow"></span>
     ${!lin && m.installed ? `${m.running ? `<button class="btn ghost" data-act="mon-stop">${I.power}Остановить датчики</button>` : ''}<button class="btn ghost" data-act="mon-folder">${I.folder}Папка модуля</button>` : ''}</div>`;
-  const panel = osdPanelHtml();
+  const panel = `<details class="osd-settings" ${ui.mon.osdOpen ? 'open' : ''}>
+    <summary>Настройки оверлея в игре</summary>${osdPanelHtml()}</details>`;
   let body = '';
   if (!lin && !m.installed) {
     body = `<div class="empty"><div class="big-ico">${I.cpu}</div><h2>Модуль мониторинга не установлен</h2>
@@ -375,7 +387,13 @@ function renderMonitor() {
     const hw = ui.mon.data;
     const grid = !m.running && !lin ? `<div class="empty small"><p>Запуск попросит права администратора: без них не видны температуры процессора и материнской платы и FPS.</p></div>`
       : !hw ? `<div class="empty small"><div class="big-ico">${I.refresh}</div><h2>${esc(ui.mon.err || 'Подключаемся к датчикам…')}</h2></div>` : monGridHtml(hw);
-    body = extra + fpsCard + grid;
+    const note = ui.mon.data && ui.mon.err ? `<div class="mon-bar">${esc(ui.mon.err)}</div>` : '';
+    body = extra + (m.running ? fpsCard : '') + note + grid;
+  }
+  // Native counters remain available without the optional Windows module.
+  if (!lin && !m.running) {
+    const basic = ui.mon.data ? monGridHtml(ui.mon.data) : `<p class="mon-bar">${esc(ui.mon.err || 'Загрузка показателей…')}</p>`;
+    body = basic + body;
   }
   return head + panel + body;
 }
@@ -416,6 +434,7 @@ document.addEventListener('keydown', (e) => {
 }, true);
 document.addEventListener('toggle', (e) => {
   const d = e.target;
+  if (d.classList?.contains('osd-settings')) ui.mon.osdOpen = d.open;
   if (d.tagName === 'DETAILS' && d.dataset.key) { ui.mon.open = ui.mon.open || {}; ui.mon.open[d.dataset.key] = d.open; }
 }, true);
 

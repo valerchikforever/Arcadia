@@ -87,6 +87,7 @@ pub fn snapshot() -> Value {
         "net": { "zapret": zap, "vpn": vpn }, "accounts": crate::accounts::state(), "browser": crate::browser::state(),
         "installs": Value::Object(a.installs.lock().unwrap().active.clone()),
         "extras": crate::extras::state(), "aiOpen": crate::ai::open_ids(),
+        "detectedClients": crate::clients::list(), "pendingUpdate": crate::updater::pending(),
         "platform": if cfg!(windows) { "win32" } else { "linux" }, "version": VERSION,
     })
 }
@@ -308,6 +309,7 @@ pub fn run_scan() {
             let st = a.store.lock().unwrap();
             (st.settings.clone(), st.manual_dirs())
         };
+        crate::clients::refresh();
         let (games, status) = crate::scanners::scan_all(&settings, &manual, None);
         let n = games.len();
         let added = a.store.lock().unwrap().merge_scan(games, status.clone());
@@ -351,6 +353,7 @@ pub fn quit() {
         });
         let _ = rx.recv_timeout(std::time::Duration::from_secs(8));
         app().store.lock().unwrap().flush();
+        crate::updater::finish();
         app().handle.exit(0);
     });
 }

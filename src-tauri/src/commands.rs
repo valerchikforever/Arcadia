@@ -324,6 +324,21 @@ async fn dispatch(ch: &str, a: &[Value]) -> Value {
             ok()
         }
         "app:quit" => { quit(); ok() }
+        "app:updates" => crate::updater::prepare().await.unwrap_or_else(err),
+        "app:install-update" => crate::updater::install_now().map_or_else(err, |_| ok()),
+        "ai:pick" => {
+            let path = blocking(|| {
+                let filters: &[(&str, &[&str])] = if cfg!(windows) { &[("Клиенты", &["exe", "lnk"])] } else { &[] };
+                pick_files("Выберите клиент ИИ", filters, false).into_iter().next()
+            }).await;
+            json!(path)
+        }
+        "ai:client" => {
+            let id = sarg(a, 0);
+            let manual = app.store.lock().unwrap().settings["ai"]["clients"].clone();
+            let clients = if id.starts_with("found-") { crate::clients::list() } else { manual };
+            blocking(move || crate::ai::client(&id, &clients).map_or_else(err, |_| ok())).await
+        }
         "ai:open" => { let r = crate::ai::open(&arg(a, 0)); app.push(); r }
         "osd:size" => { crate::osd::set_content_size(arg(a, 0).as_f64().unwrap_or(0.0), arg(a, 1).as_f64().unwrap_or(0.0)); ok() }
         "win:minimize" => { if let Some(w) = crate::app::main_window() { let _ = w.minimize(); } ok() }

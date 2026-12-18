@@ -103,7 +103,33 @@ fn no_activate(w: &tauri::WebviewWindow) {
 }
 
 #[cfg(windows)]
-fn show_no_activate(w: &tauri::WebviewWindow) {
+fn show_no_activate(w: &tauri::WebviewWindow, gen: u64) {
+    let win = w.clone();
+    let _ = w.run_on_main_thread(move || {
+        if alive(gen) {
+            show_native(&win);
+        }
+    });
+}
+
+fn hide_window(w: &tauri::WebviewWindow) {
+    let win = w.clone();
+    let _ = w.run_on_main_thread(move || {
+        if visible() { return; }
+        // Win32 shows this window directly, so the framework's visibility cache
+        // can still say hidden. Use the same native API for both transitions.
+        #[cfg(windows)]
+        if let Some(h) = hwnd_of(&win) {
+            use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+            unsafe { let _ = ShowWindow(h, SW_HIDE); }
+            return;
+        }
+        let _ = win.hide();
+    });
+}
+
+#[cfg(windows)]
+fn show_native(w: &tauri::WebviewWindow) {
     use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE};
     if let Some(h) = hwnd_of(w) {
         unsafe {
@@ -174,7 +200,7 @@ pub fn show() {
             Ok(w) => w,
             Err(e) => {
                 app().log(&format!("osd: {}", e));
-                VISIBLE.store(false, Ordering::SeqCst);
+                if alive(gen) { hide(); }
                 return;
             }
         };
@@ -186,7 +212,7 @@ pub fn show() {
         let _ = w.emit_to("osd", "osd", first);
         place(&w, &settings());
         #[cfg(windows)]
-        show_no_activate(&w);
+        show_no_activate(&w, gen);
         #[cfg(not(windows))]
         {
             let _ = w.show();
@@ -217,7 +243,7 @@ pub fn show() {
                 place(&w, &settings());
                 #[cfg(windows)]
                 if alive(gen) {
-                    show_no_activate(&w);
+                    show_no_activate(&w, gen);
                 }
             }
             if tick.period() != period() {
@@ -228,18 +254,16 @@ pub fn show() {
         }
         // the last word is "hidden", whatever happened during the final tick
         if !VISIBLE.load(Ordering::SeqCst) {
-            let _ = w.hide();
+            hide_window(&w);
         }
     });
 }
 
 pub fn hide() {
-    if !VISIBLE.swap(false, Ordering::SeqCst) {
-        return;
-    }
+    VISIBLE.store(false, Ordering::SeqCst);
     GEN.fetch_add(1, Ordering::SeqCst);
     if let Some(w) = window() {
-        let _ = w.hide();
+        hide_window(&w);
     }
     app().push();
 }

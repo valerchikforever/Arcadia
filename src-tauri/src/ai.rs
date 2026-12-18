@@ -106,3 +106,44 @@ mod tests {
         assert_eq!(super::label("my ai/1"), "ai-my-ai-1");
     }
 }
+
+pub fn client(id: &str, clients: &Value) -> Result<(), String> {
+    #[cfg(windows)]
+    if let Some(package) = match id {
+        "found-ms-chatgpt" => Some(r"shell:AppsFolder\OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0!ChatGPT"),
+        "found-ms-codex" => Some(r"shell:AppsFolder\OpenAI.Codex_2p2nqsd0c76g0!App"),
+        "found-ms-claude" => Some(r"shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude"),
+        _ => None,
+    } {
+        if !clients.as_array().is_some_and(|items| items.iter().any(|c| c["id"] == id)) {
+            return Err("Обновите список клиентов".into());
+        }
+        return crate::util::winsys::open(package)
+            .map_err(|_| "Клиент не найден. Добавьте его вручную через «Добавить клиент».".into());
+    }
+    let file = clients.as_array().into_iter().flatten()
+        .find(|c| c["id"] == id).and_then(|c| c["path"].as_str())
+        .ok_or("Клиент не добавлен")?;
+    let path = std::path::Path::new(file);
+    if !path.is_absolute() || !path.is_file() {
+        return Err("Файл клиента не найден".into());
+    }
+    #[cfg(windows)]
+    {
+        let ext = path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+        if !matches!(ext.as_str(), "exe" | "lnk") {
+            return Err("Выберите программу .exe или ярлык .lnk".into());
+        }
+        crate::util::winsys::open(file)
+    }
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new(path).spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+}
+
+#[test]
+fn rejects_unknown_clients() {
+    assert!(client("unknown", &serde_json::json!([])).is_err());
+    assert!(client("bad", &serde_json::json!([{"id":"bad","path":"relative.exe"}])).is_err());
+}
