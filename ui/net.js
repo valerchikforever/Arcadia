@@ -52,14 +52,14 @@ function zapretHtml(z) {
     return `${powerHtml('z', false, false, 'Zapret не настроен', 'Укажите папку, куда распакован zapret', true)}
       <div class="net-help">
         <p>Zapret обходит замедление и блокировки YouTube, Discord и других сайтов без VPN — интернет идёт напрямую, пинг в играх не растёт.</p>
-        <p>Arcadia управляет уже скачанной сборкой zapret для Windows (например, <a class="link" data-na="open-url" data-url="https://github.com/Flowseal/zapret-discord-youtube/releases">zapret-discord-youtube</a>): распакуйте архив и укажите папку — в ней должны быть файлы стратегий <code>general*.bat</code> и <code>bin\\winws.exe</code>.</p>
+        <p>Arcadia управляет уже скачанной сборкой zapret для Windows (например, <a class="link" data-na="open-url" data-url="https://github.com/Flowseal/zapret-discord-youtube/releases">zapret-discord-youtube</a>): распакуйте архив и укажите папку — в ней должны быть файлы стратегий <code>general*.bat</code> и <code>bin\\winws.exe</code> или <code>bin\\winws2.exe</code>.</p>
       </div>
       <div class="row" style="margin-top:14px"><button class="btn primary" data-na="z-pick">${I.folder}Указать папку</button><button class="btn" data-na="z-detect">${I.search}Найти автоматически</button></div>
-      ${z.dir ? `<div class="hint warn-text">В папке «${esc(z.dir)}» не найден winws.exe</div>` : ''}
+      ${z.dir ? `<div class="hint warn-text">В папке «${esc(z.dir)}» не найден winws.exe или winws2.exe</div>` : ''}
       ${z.detected ? `<div class="detected">${z.detected.length ? z.detected.map((d) => `<button class="folder-item pick" data-na="z-use" data-dir="${esc(d)}">${I.folder}<span class="p">${esc(d)}</span><span class="chip">Выбрать</span></button>`).join('') : '<div class="hint">Папки zapret не найдены на Рабочем столе, в Загрузках и в корне дисков.</div>'}</div>` : ''}`;
   }
   const changed = z.running && z.runningStrategy && z.strategy !== z.runningStrategy;
-  const sub = z.busy ? 'Ждём подтверждения прав администратора…' : z.running ? `Стратегия <b>${esc(stripBat(z.runningStrategy) || 'запущена вне Arcadia')}</b> · winws.exe работает` : 'Нажмите, чтобы включить обход блокировок';
+  const sub = z.busy ? 'Ждём подтверждения прав администратора…' : z.running ? `Стратегия <b>${esc(stripBat(z.runningStrategy) || 'запущена вне Arcadia')}</b> · Zapret работает` : 'Нажмите, чтобы включить обход блокировок';
   return `${powerHtml('z', z.running, z.busy, z.running ? 'Zapret включён' : 'Zapret выключен', sub)}
     ${z.error ? `<div class="net-error">${I.alert}<span>${esc(z.error)}</span></div>` : ''}
     <div class="field" style="margin-top:18px"><label>Стратегия</label>

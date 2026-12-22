@@ -184,7 +184,7 @@ $stop={stop}
 $best=$null; $bestOk=-1; $bestT=99999
 foreach($s in $list){{
   if(Test-Path -LiteralPath $stop){{ break }}
-  Stop-Process -Name winws -Force -ErrorAction SilentlyContinue
+  Stop-Process -Name winws,winws2 -Force -ErrorAction SilentlyContinue
   Start-Sleep -Milliseconds 500
   Start-Process -FilePath $s.e -ArgumentList $s.a -WorkingDirectory $s.c -WindowStyle Hidden
   Start-Sleep -Seconds 3
@@ -198,7 +198,7 @@ foreach($s in $list){{
   Add-Content -LiteralPath $out -Value ("R|{{0}}|{{1}}|{{2}}" -f $s.n,$ok,[Math]::Round($t,2)) -Encoding UTF8
   if($ok -gt $bestOk -or ($ok -eq $bestOk -and $t -lt $bestT)){{ $best=$s; $bestOk=$ok; $bestT=$t }}
 }}
-Stop-Process -Name winws -Force -ErrorAction SilentlyContinue
+Stop-Process -Name winws,winws2 -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 500
 if($best -ne $null -and $bestOk -gt 0){{
   Start-Process -FilePath $best.e -ArgumentList $best.a -WorkingDirectory $best.c -WindowStyle Hidden

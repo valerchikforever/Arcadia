@@ -44,6 +44,18 @@ jobs:
         run: npm run test:ui
       - name: Build installer
         run: npx tauri build --bundles nsis
+      - name: Start Windows release executable
+        shell: pwsh
+        run: |
+          $env:ARCADIA_DATA = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/arcadia-smoke").FullName
+          '{"settings":{"autoUpdate":false,"autoFetchMeta":false,"scanOnStart":false,"syncAccountsOnStart":false},"games":{"demo":{"id":"demo","name":"Demo","source":"steam"}}}' | Set-Content "$env:ARCADIA_DATA/library.json"
+          $p = Start-Process -FilePath src-tauri/target/release/Arcadia.exe -ArgumentList '--hidden' -WindowStyle Hidden -PassThru
+          try {
+            if ($p.WaitForExit(15000)) { throw "Arcadia exited with code $($p.ExitCode)" }
+            if (!(Test-Path "$env:ARCADIA_DATA/media")) { throw 'Application did not initialize' }
+          } finally {
+            if (!$p.HasExited) { $p.Kill(); $p.WaitForExit() }
+          }
       - name: Collect files
         shell: pwsh
         run: |

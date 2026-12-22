@@ -132,7 +132,7 @@ pub fn zapret_start(strategy: Option<String>) -> Result<(), String> {
     }
     let strategy = strategy.filter(|x| !x.is_empty()).unwrap_or_else(|| s(&st, "strategy"));
     if strategy.is_empty() {
-        return Err("В папке нет стратегий (.bat файлов с winws.exe)".into());
+        return Err("В папке нет стратегий (.bat файлов с winws.exe или winws2.exe)".into());
     }
     {
         let mut z = app().zapret.lock().unwrap();
@@ -182,7 +182,7 @@ pub fn poll_net(first: bool) {
     let a = app();
     {
         let mut z = a.zapret.lock().unwrap();
-        let r = if cfg!(windows) { names.contains("winws.exe") } else { names.contains("nfqws") || names.contains("tpws") };
+        let r = crate::net::zapret::running_in(&names);
         if r != z.running && !z.busy {
             z.running = r;
             drop(z);
